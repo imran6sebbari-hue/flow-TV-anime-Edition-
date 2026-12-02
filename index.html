@@ -277,7 +277,7 @@ input[type=range]{flex:1;accent-color:var(--accent)}
 .p-ctrls{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
 .p-ctrls .input{width:auto;padding:.4rem .8rem;border-radius:999px;font-size:.85rem}
 #p-ep{font-weight:800;min-width:4.5rem;text-align:center;font-family:"Outfit",sans-serif}
-#player iframe{flex:1;width:100%;border:0;background:#000}
+#player iframe, #player video{flex:1;width:100%;border:0;background:#000; outline:none}
 
 /* lite mode */
 .lite *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
@@ -525,26 +525,26 @@ input[type=range]{flex:1;accent-color:var(--accent)}
     <button class="btn danger sm focusable" data-act="closePlayer" data-i18n="closePlayer"></button>
     <div class="p-hint" id="p-hint"></div>
   </div>
- <video id="p-frame" controls autoplay playsinline style="width:100%; height:100%; background:#000; object-fit:contain;"></video>
+  <video id="p-frame" controls autoplay playsinline style="width:100%; height:100%; background:#000; object-fit:contain; outline:none;"></video>
+</div>
 
 <script>
 'use strict';
 /* ============ CONFIG ============ */
-/* AniList GraphQL: no API key needed, CORS enabled. */
 let API = 'https://graphql.anilist.co';
 let NET = {};
 try{ NET = JSON.parse(localStorage.getItem('flow3_net')) || {}; }catch(e){ NET = {}; }
 if(NET.api) API = String(NET.api).replace(/\/+$/, '');
 const CACHE_TTL = 6 * 3600 * 1000, CAT_V = 3;
 
-/* Player servers (embed URLs). Embeds come and go: edit this list, or use the "custom server" setting.
-   Placeholders available for the custom one: {id} AniList id · {mal} MAL id · {ep} episode · {dub} sub|dub · {dubn} 0|1 */
-const const SERVERS = [
-  { id:'local', name:'السيرفر المحلي (بدون إعلانات)', url:(it,ep,dub) => `LOCAL` }
+/* تم إصلاح الخطأ هنا const const */
+const SERVERS = [
+  { id:'local', name:'السيرفر العربي (بدون إعلانات)', url:(it,ep,dub) => `LOCAL` }
 ];
 
 const ACCENTS = ['#ff4d8d','#ff7a45','#ffc53d','#3ddc97','#19c3ff','#6d7cff','#a066ff','#ff66d9','#e5484d','#ffffff'];
-const DEFAULTS = { accent:'#ff4d8d', bg:'', dim:0.85, font:16, card:150, lite:false, hero:true, heroVideo:true, showHistory:true, showClock:true, server:'s1', dub:false, titleLang:'romaji', sfw:true, customServer:'' };
+/* غيرنا السيرفر الافتراضي لـ local */
+const DEFAULTS = { accent:'#ff4d8d', bg:'', dim:0.85, font:16, card:150, lite:false, hero:true, heroVideo:true, showHistory:true, showClock:true, server:'local', dub:false, titleLang:'romaji', sfw:true, customServer:'' };
 const PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="100%" height="100%" fill="#1e1a33"/><text x="50%" y="50%" fill="#6b6590" font-size="22" text-anchor="middle" font-family="sans-serif">No poster</text></svg>');
 
 /* ============ I18N ============ */
@@ -1258,7 +1258,21 @@ function openTrailer(){
   if(!it.trailer){ alert(t('noTrailer')); return; }
   $('p-title').textContent = titleOf(it) + ' · ' + t('trailer');
   $('p-ctrls').style.display = 'none'; $('p-hint').textContent = ''; playerCtx = null;
-  $('p-frame').src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(it.trailer) + '?autoplay=1&rel=0';
+  
+  const playerDiv = $('player');
+  const videoEl = $('p-frame');
+  if(videoEl) videoEl.remove(); // مسح الفيديو
+  
+  let iframe = document.getElementById('trailer-frame');
+  if(!iframe) {
+    iframe = document.createElement('iframe');
+    iframe.id = 'trailer-frame';
+    iframe.style.cssText = 'flex:1;width:100%;border:0;background:#000;';
+    iframe.allow = 'autoplay; encrypted-media';
+    iframe.allowFullscreen = true;
+    playerDiv.appendChild(iframe);
+  }
+  iframe.src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(it.trailer) + '?autoplay=1&rel=0';
   $('player').classList.add('active'); $('wm').style.display = 'none';
 }
 
@@ -1300,6 +1314,21 @@ function openPlayer(it, ep){
   const start = list.find(x => x.id === settings.server) || list[0];
   playerCtx.srv = start.id;
   $('p-ctrls').style.display = '';
+
+  // Cleanup trailer if exists and restore video
+  const trailerFrame = document.getElementById('trailer-frame');
+  if(trailerFrame) trailerFrame.remove();
+  let videoEl = document.getElementById('p-frame');
+  if(!videoEl) {
+     videoEl = document.createElement('video');
+     videoEl.id = 'p-frame';
+     videoEl.controls = true;
+     videoEl.autoplay = true;
+     videoEl.playsInline = true;
+     videoEl.style.cssText = 'width:100%; height:100%; background:#000; object-fit:contain; outline:none; flex:1;';
+     $('player').appendChild(videoEl);
+  }
+
   $('p-server-select').innerHTML = list.map(sv => `<option value="${sv.id}">${esc(sv.name)}</option>`).join('');
   $('p-server-select').value = start.id;
   $('p-lang').value = playerCtx.dub ? 'dub' : 'sub';
@@ -1308,6 +1337,7 @@ function openPlayer(it, ep){
   loadPlayerFrame();
   $('player').classList.add('active'); $('wm').style.display = 'none';
 }
+
 async function loadPlayerFrame(){
   const c = playerCtx; 
   if(!c) return;
@@ -1316,17 +1346,15 @@ async function loadPlayerFrame(){
   $('p-title').textContent = titleOf(c.it);
   $('p-ep').textContent = movie ? '' : `${t('epShort')} ${c.e}`;
   
-  // تأكيد على إخفاء أزرار التالي والسابق إذا كان فيلم
   $('p-prev').style.display = $('p-next').style.display = movie ? 'none' : '';
   
   const videoEl = $('p-frame');
-  videoEl.src = ''; // مسح الفيديو القديم
+  if(videoEl) videoEl.src = '';
   $('p-hint').textContent = 'جاري التحميل من السيرفر المحلي...';
 
   try {
     let searchTitle = c.it.titles.e || c.it.titles.r || c.it.titles.n;
     
-    // 1. البحث في سيرفر Python المحلي
     let searchRes = await fetch(`http://127.0.0.1:5000/api/search?q=${encodeURIComponent(searchTitle)}`);
     let searchData = await searchRes.json();
 
@@ -1336,17 +1364,16 @@ async function loadPlayerFrame(){
     }
 
     let slug = searchData[0].id; 
+    $('p-hint').textContent = 'تم إيجاد الأنمي، جاري جلب رابط الحلقة...';
 
-    // 2. جلب رابط الفيديو للحلقة
     let streamRes = await fetch(`http://127.0.0.1:5000/api/stream/${slug}/${c.e}`);
     let streamData = await streamRes.json();
 
     if (!streamData || !streamData.DirectStreams) {
-        $('p-hint').textContent = 'السيرفر لم يجد روابط فيديو لهذه الحلقة.';
+        $('p-hint').textContent = 'الحلقة غير متوفرة حالياً في السيرفر.';
         return;
     }
 
-    // 3. اختيار الجودة (نبدأ بـ 1080p)
     let url = streamData.DirectStreams['1080p'] || streamData.DirectStreams['720p'] || streamData.DirectStreams['480p'];
 
     if (url) {
@@ -1359,198 +1386,171 @@ async function loadPlayerFrame(){
 
   } catch (err) {
     console.error(err);
-    $('p-hint').textContent = 'خطأ في الاتصال بالسيرفر. تأكد من تشغيل python server.py';
+    $('p-hint').textContent = 'خطأ: تأكد من تشغيل python server.py في حاسوبك!';
   }
 }
-function stepEp(d){
-  const c = playerCtx; if(!c) return;
-  const aired = airedEps(c.it), n = c.e + d;
-  if(n < 1 || (aired && n > aired)) return;
-  c.e = n; save(lastKey(c.it.key), { e: n }); loadPlayerFrame();
-}
-function closePlayer(){
-  $('p-frame').src = 'about:blank'; $('player').classList.remove('active'); $('wm').style.display = '';
-  if(current && activeScreen() === 'details-screen'){ updateDetBtns(); renderEpisodes(); }
-  if(activeScreen() === 'main-screen'){ renderUserRows(); resumeHeroVideo(); }
-}
 
-/* ============ DATA ============ */
-function exportData(){
-  const out = {};
-  for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k.startsWith('flow') && !k.startsWith('flow3_cat_')) out[k] = localStorage.getItem(k); }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type:'application/json' }));
-  a.download = 'flow-tv-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-function importData(file){
-  const r = new FileReader();
-  r.onload = () => {
-    try{ const d = JSON.parse(r.result); Object.keys(d).forEach(k => { if(k.startsWith('flow') && !k.startsWith('flow3_cat_')) localStorage.setItem(k, d[k]); }); location.reload(); }
-    catch{ alert('Invalid file'); }
-  };
-  r.readAsText(file);
-}
-const clearCatCache = () => Object.keys(localStorage).filter(k => k.indexOf('flow3_cat_') === 0).forEach(k => del(k));
-
-/* ============ ACTIONS ============ */
-const actions = {
-  pickProfile: el => pickProfile(+el.dataset.id),
-  addProfile: () => openModal(null),
-  editProfile: el => openModal(+el.dataset.id),
-  saveProfile, closeModal, verifyPin, showProfiles: () => showProfiles(),
-  changePin: el => changePin(+el.dataset.id),
-  delProfile: el => delProfile(+el.dataset.id),
-  openSettings: () => { syncSettingsUI(); showScreen('settings-screen'); },
-  backFromSettings: () => { if(me){ showScreen('main-screen'); renderMain(); } else showProfiles(); },
-  goMain: () => { showScreen('main-screen', true); refreshRowsIfDirty(); setupHeroTimer(); },
-  goBack: () => {
-    if(detStack.length && activeScreen() === 'details-screen'){ openItem(detStack.pop(), true); return; }
-    showScreen(backTo, true);
-    if(backTo === 'main-screen'){ refreshRowsIfDirty(); setupHeroTimer(); }
-    setTimeout(() => { const c = document.querySelector('#' + backTo + ' .card[data-key="' + lastCardKey + '"]'); if(c) c.focus({ preventScroll:true }); }, 80);
-  },
-  openExplore: () => {
-    showScreen('explore-screen', true);
-    if(!ex.inited){ ex.inited = true; if('IntersectionObserver' in window){ exIO = new IntersectionObserver(es => { if(es[0].isIntersecting && activeScreen() === 'explore-screen') exLoad(false); }, { rootMargin:'0px 0px 800px 0px' }); exIO.observe($('ex-more')); } exGenres(); exLoad(true); }
-  },
-  openItem: el => openItem(el.dataset.key),
-  random: () => { const all = []; catalog.forEach(r => all.push(...r.items)); if(all.length) openItem(all[Math.floor(Math.random() * all.length)].key); },
-  heroTo: el => setHero(+el.dataset.i, false),
-  retry: () => ensureCatalog(),
-  play: playCurrent,
-  detFav: () => toggleFav(current.key),
-  trailer: () => openTrailer(),
-  status: el => { save(statusKey(current.key), el.dataset.s); document.querySelectorAll('#st-chips .chip').forEach(c => c.classList.toggle('on', c === el)); },
-  range: el => { epRange = +el.dataset.n; renderEpisodes(); },
-  ep: el => openPlayer(current, +el.dataset.e),
-  prevEp: () => stepEp(-1), nextEp: () => stepEp(1),
-  addComment, delCmt: el => { if(!confirm(t('confirmDel'))) return; save(cmtKey(current.key), load(cmtKey(current.key), []).filter(c => c.id !== +el.dataset.id)); renderComments(); },
-  closePlayer,
-  tab: el => {
-    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === el));
-    document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === el.dataset.tab));
-  },
-  accent: el => { settings.accent = el.dataset.c; saveSettings(); applySettings(); syncSettingsUI(); },
-  applyBg: () => { settings.bg = $('bg-url').value.trim(); saveSettings(); applySettings(); },
-  resetBg: () => { settings.bg = ''; $('bg-url').value = ''; saveSettings(); applySettings(); },
-  saveCustom: () => { settings.customServer = $('custom-server').value.trim(); saveSettings(); },
-  toggle: el => {
-    const k = el.dataset.key; settings[k] = !settings[k]; saveSettings(); applySettings(); syncSettingsUI();
-    if(k === 'showHistory') renderUserRows();
-    if(k === 'sfw'){ GENRES = null; ensureCatalog(); ex.inited = false; $('ex-grid').innerHTML = ''; }
-  },
-  clearHistory: () => { if(me && confirm(t('confirmClear'))){ del(K('hist')); renderUserRows(); } },
-  clearFavs: () => { if(me && confirm(t('confirmClear'))){ del(K('favs')); renderUserRows(); } },
-  resetSettings: () => { if(confirm(t('confirmClear'))){ del(K('set')); loadSettings(); syncSettingsUI(); } },
-  saveNet: () => { save('flow3_net', { api: $('net-api').value.trim() }); clearCatCache(); location.reload(); },
-  resetNet: () => { del('flow3_net'); clearCatCache(); location.reload(); },
-  exportData, importData: () => $('import-file').click()
-};
-
+/* ============ EVENT LISTENERS ============ */
 document.addEventListener('click', e => {
-  if(!e.target.closest('.search')) $('search-results').style.display = 'none';
-  const so = e.target.closest('[data-open]');
-  if(so){ e.preventDefault(); $('search-results').style.display = 'none'; openItem(so.dataset.open); return; }
-  const rs = e.target.closest('[data-scroll]');
-  if(rs){ const tr = rs.closest('.row').querySelector('.track'); const rtl = document.documentElement.dir === 'rtl'; tr.scrollBy({ left: (+rs.dataset.scroll) * (rtl ? -1 : 1) * tr.clientWidth * 0.85 }); return; }
-  const fav = e.target.closest('[data-fav]'); if(fav){ e.stopPropagation(); toggleFav(fav.dataset.fav); return; }
-  const act = e.target.closest('[data-act]'); if(act){ const fn = actions[act.dataset.act]; if(fn) fn(act, e); return; }
-  const card = e.target.closest('.card[data-key]'); if(card) openItem(card.dataset.key);
-});
+  const tEl = e.target.closest('[data-act]');
+  const oEl = e.target.closest('[data-open]');
+  const fEl = e.target.closest('[data-fav]');
+  const cEl = e.target.closest('[data-key]');
 
-/* liquid-glass cursor light */
-document.addEventListener('pointermove', e => {
-  if(settings.lite) return;
-  const g = e.target.closest && e.target.closest('.btn,.pill,.chip,.ep,.panel,.box,.cmt,.hero-body,.nav,.p-top');
-  if(!g) return;
-  const r = g.getBoundingClientRect();
-  g.style.setProperty('--mx', (e.clientX - r.left) + 'px'); g.style.setProperty('--my', (e.clientY - r.top) + 'px');
-}, { passive:true });
-
-/* inputs */
-$('search-input').addEventListener('input', onSearchInput);
-$('search-input').addEventListener('keydown', e => {
-  if(e.key === 'Enter'){ clearTimeout(searchTimer); $('search-results').style.display = 'none'; doSearch($('search-input').value.trim()); }
-});
-$('pin-input').addEventListener('keydown', e => { if(e.key === 'Enter') verifyPin(); });
-$('cmt-text').addEventListener('keydown', e => { if(e.key === 'Enter') addComment(); });
-$('m-type').addEventListener('change', toggleAvatarPh);
-$('accent-custom').addEventListener('input', e => { settings.accent = e.target.value; saveSettings(); applySettings(); });
-$('dim').addEventListener('input', e => { settings.dim = +e.target.value; $('dim-val').textContent = Math.round(settings.dim * 100) + '%'; saveSettings(); applySettings(); });
-$('font').addEventListener('change', e => { settings.font = +e.target.value; saveSettings(); applySettings(); });
-$('card').addEventListener('change', e => { settings.card = +e.target.value; saveSettings(); applySettings(); });
-$('server').addEventListener('change', e => { settings.server = e.target.value; saveSettings(); });
-$('titlelang').addEventListener('change', e => { settings.titleLang = e.target.value; saveSettings(); renderMain(); });
-$('p-server-select').addEventListener('change', e => { if(!playerCtx) return; playerCtx.srv = e.target.value; loadPlayerFrame(); });
-$('p-lang').addEventListener('change', e => { if(!playerCtx) return; playerCtx.dub = e.target.value === 'dub'; settings.dub = playerCtx.dub; saveSettings(); loadPlayerFrame(); });
-['ex-format','ex-year','ex-season','ex-genre','ex-sort'].forEach(id => $(id).addEventListener('change', () => exLoad(true)));
-$('lang').addEventListener('change', e => {
-  lang = e.target.value; save('flow2_lang', lang); applyLang(); syncSettingsUI();
-  if(me){ renderMain(); }
-});
-$('import-file').addEventListener('change', e => { if(e.target.files[0]) importData(e.target.files[0]); });
-
-/* image fallback */
-document.addEventListener('error', e => {
-  const im = e.target;
-  if(im.tagName === 'IMG' && !im.dataset.f){ im.dataset.f = 1; im.src = PLACEHOLDER; }
-}, true);
-
-/* keyboard: spatial navigation + back */
-document.addEventListener('keydown', e => {
-  const tag = (document.activeElement || {}).tagName;
-  const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
-  if(e.key === 'Escape' || (e.key === 'Backspace' && !typing)){
-    if($('player').classList.contains('active')) closePlayer();
-    else if($('modal').classList.contains('active')) closeModal();
-    else if(activeScreen() === 'details-screen') actions.goBack();
-    else if(activeScreen() === 'explore-screen') actions.goMain();
-    else if(activeScreen() === 'settings-screen') actions.backFromSettings();
+  if(fEl){
+    e.preventDefault(); toggleFav(fEl.dataset.fav); return;
+  }
+  if(oEl){
+    e.preventDefault(); openItem(oEl.dataset.open); $('search-input').value = ''; $('search-results').style.display = 'none'; return;
+  }
+  if(tEl){
+    e.preventDefault();
+    const act = tEl.dataset.act;
+    if(act === 'pickProfile') pickProfile(+tEl.dataset.id);
+    else if(act === 'verifyPin') verifyPin();
+    else if(act === 'showProfiles') showProfiles();
+    else if(act === 'addProfile') openModal();
+    else if(act === 'editProfile') openModal(+tEl.dataset.id);
+    else if(act === 'delProfile') delProfile(+tEl.dataset.id);
+    else if(act === 'saveProfile') saveProfile();
+    else if(act === 'closeModal') closeModal();
+    else if(act === 'changePin') changePin(+tEl.dataset.id);
+    else if(act === 'openSettings'){ backTo = activeScreen(); showScreen('settings-screen'); syncSettingsUI(); }
+    else if(act === 'backFromSettings') showScreen(backTo);
+    else if(act === 'openExplore'){ showScreen('explore-screen'); if(!ex.inited){ ex.inited = true; exGenres(); exLoad(true); exIO = new IntersectionObserver(es => { if(es[0].isIntersecting) exLoad(false); }); exIO.observe($('ex-more')); } }
+    else if(act === 'goMain') showScreen('main-screen');
+    else if(act === 'goBack'){
+      if(detStack.length) openItem(detStack.pop(), true);
+      else showScreen(backTo);
+    }
+    else if(act === 'heroTo') setHero(+tEl.dataset.i);
+    else if(act === 'openItem') openItem(tEl.dataset.key);
+    else if(act === 'detFav') toggleFav(current.key);
+    else if(act === 'status'){
+      const s = tEl.dataset.s; save(statusKey(current.key), s);
+      document.querySelectorAll('#st-chips .chip').forEach(c => c.classList.toggle('on', c.dataset.s === s));
+    }
+    else if(act === 'trailer') openTrailer();
+    else if(act === 'play') playCurrent();
+    else if(act === 'ep') openPlayer(current, +tEl.dataset.e);
+    else if(act === 'range'){ epRange = +tEl.dataset.n; renderEpisodes(); }
+    else if(act === 'addComment') addComment();
+    else if(act === 'delCmt'){ const k = current.key; let l = load(cmtKey(k), []); l = l.filter(c => c.id !== +tEl.dataset.id); save(cmtKey(k), l); renderComments(); }
+    else if(act === 'closePlayer'){ $('player').classList.remove('active'); $('wm').style.display = ''; if($('p-frame')) $('p-frame').src = ''; }
+    else if(act === 'prevEp'){ if(playerCtx && playerCtx.e > 1){ playerCtx.e--; save(lastKey(playerCtx.it.key), { e: playerCtx.e }); loadPlayerFrame(); } }
+    else if(act === 'nextEp'){ if(playerCtx){ playerCtx.e++; save(lastKey(playerCtx.it.key), { e: playerCtx.e }); loadPlayerFrame(); } }
+    else if(act === 'tab'){
+      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b === tEl));
+      document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === tEl.dataset.tab));
+    }
+    else if(act === 'accent'){ settings.accent = tEl.dataset.c; saveSettings(); applySettings(); syncSettingsUI(); }
+    else if(act === 'applyBg'){ settings.bg = $('bg-url').value.trim(); saveSettings(); applySettings(); }
+    else if(act === 'resetBg'){ settings.bg = ''; $('bg-url').value = ''; saveSettings(); applySettings(); }
+    else if(act === 'toggle'){
+      settings[tEl.dataset.key] = !settings[tEl.dataset.key]; saveSettings(); applySettings();
+      tEl.classList.toggle('on', settings[tEl.dataset.key]); tEl.setAttribute('aria-checked', settings[tEl.dataset.key]);
+      if(tEl.dataset.key === 'sfw') ensureCatalog();
+    }
+    else if(act === 'saveCustom'){ settings.customServer = $('custom-server').value.trim(); saveSettings(); alert(t('done')); }
+    else if(act === 'saveNet'){ NET.api = $('net-api').value.trim(); save('flow3_net', NET); API = NET.api ? NET.api.replace(/\/+$/, '') : 'https://graphql.anilist.co'; alert(t('done')); ensureCatalog(); }
+    else if(act === 'resetNet'){ NET = {}; del('flow3_net'); API = 'https://graphql.anilist.co'; $('net-api').value = ''; alert(t('done')); ensureCatalog(); }
+    else if(act === 'clearHistory'){ if(confirm(t('confirmClear'))){ save(K('hist'), []); renderUserRows(); } }
+    else if(act === 'clearFavs'){ if(confirm(t('confirmClear'))){ save(K('favs'), []); renderUserRows(); } }
+    else if(act === 'resetSettings'){ if(confirm(t('confirmClear'))){ del(K('set')); loadSettings(); syncSettingsUI(); } }
+    else if(act === 'exportData'){
+      const data = { profiles, settings, net: NET };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'flowtv_backup.json'; a.click();
+    }
+    else if(act === 'importData') $('import-file').click();
+    else if(act === 'retry') ensureCatalog();
     return;
   }
-  const cur = document.activeElement;
-  if((e.key === 'Enter' || e.key === ' ') && cur && cur.classList.contains('card')){ e.preventDefault(); cur.click(); return; }
-  if((e.key === 'f' || e.key === 'F') && cur && cur.classList.contains('card') && !typing){ toggleFav(cur.dataset.key); return; }
-  if($('player').classList.contains('active') && playerCtx && !typing){
-    if(e.key === 'n' || e.key === 'N'){ stepEp(1); return; }
-    if(e.key === 'p' || e.key === 'P'){ stepEp(-1); return; }
+  if(cEl && !tEl && !fEl){
+    if(activeScreen() === 'main-screen' || activeScreen() === 'explore-screen' || activeScreen() === 'details-screen'){
+       openItem(cEl.dataset.key);
+    }
   }
-
-  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) return;
-  if(typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && tag !== 'SELECT') return;
-  if(tag === 'SELECT') return;
-  const scope = $('player').classList.contains('active') ? $('player') : $('modal').classList.contains('active') ? $('modal') : document.querySelector('.screen.active');
-  if(!scope) return;
-  if(!cur || !scope.contains(cur) || !cur.classList.contains('focusable')){ const f = scope.querySelector('.focusable'); if(f){ e.preventDefault(); f.focus(); } return; }
-  e.preventDefault();
-  const vh = innerHeight, list = Array.from(scope.querySelectorAll('.focusable')).filter(el => el !== cur && el.offsetParent !== null);
-  const r0 = cur.getBoundingClientRect(), cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
-  let best = null, bd = Infinity;
-  for(const el of list){
-    const r = el.getBoundingClientRect();
-    if(r.width === 0 || r.bottom < -vh || r.top > vh * 2) continue;
-    const dx = r.left + r.width / 2 - cx, dy = r.top + r.height / 2 - cy;
-    const sameRow = Math.abs(dy) < Math.max(r0.height, r.height) * 0.6;
-    let ok = false;
-    if(e.key === 'ArrowRight') ok = dx > 8 && sameRow;
-    else if(e.key === 'ArrowLeft') ok = dx < -8 && sameRow;
-    else if(e.key === 'ArrowDown') ok = dy > Math.min(r0.height, r.height) * 0.5;
-    else ok = dy < -Math.min(r0.height, r.height) * 0.5;
-    if(!ok) continue;
-    const d = (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? Math.abs(dx) + Math.abs(dy) * 3 : Math.abs(dy) + Math.abs(dx) * 2;
-    if(d < bd){ bd = d; best = el; }
-  }
-  if(best){ best.focus({ preventScroll:true }); best.scrollIntoView({ block:'nearest', inline:'nearest', behavior: settings.lite ? 'auto' : 'smooth' }); }
 });
 
-/* clock */
-function tick(){ $('clock').textContent = new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }); }
-tick(); setInterval(tick, 30000);
+document.addEventListener('change', e => {
+  if(e.target.id === 'dim'){ settings.dim = +e.target.value; $('dim-val').textContent = Math.round(settings.dim*100)+'%'; saveSettings(); applySettings(); }
+  else if(e.target.id === 'font'){ settings.font = +e.target.value; saveSettings(); applySettings(); }
+  else if(e.target.id === 'card'){ settings.card = +e.target.value; saveSettings(); applySettings(); }
+  else if(e.target.id === 'accent-custom'){ settings.accent = e.target.value; saveSettings(); applySettings(); syncSettingsUI(); }
+  else if(e.target.id === 'lang'){ lang = e.target.value; save('flow2_lang', lang); applyLang(); renderMain(); }
+  else if(e.target.id === 'titlelang'){ settings.titleLang = e.target.value; saveSettings(); renderMain(); if(current) openItem(current.key, true); }
+  else if(e.target.id === 'server'){ settings.server = e.target.value; saveSettings(); }
+  else if(e.target.id === 'p-lang'){ if(playerCtx){ playerCtx.dub = e.target.value === 'dub'; loadPlayerFrame(); } }
+  else if(e.target.id === 'p-server-select'){ if(playerCtx){ playerCtx.srv = e.target.value; loadPlayerFrame(); } }
+  else if(e.target.id === 'ex-format' || e.target.id === 'ex-year' || e.target.id === 'ex-season' || e.target.id === 'ex-genre' || e.target.id === 'ex-sort') exLoad(true);
+});
 
-/* ============ BOOT ============ */
-applyLang();
-loadSettings();
-showProfiles(true);
+document.addEventListener('input', e => {
+  if(e.target.id === 'search-input') onSearchInput();
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  applyLang(); loadSettings(); showProfiles(true);
+});
+
+$('hero-video').addEventListener('load', () => { try{ $('hero-video').contentWindow.postMessage(JSON.stringify({ event:'listening', id:1, channel:'widget' }), '*'); }catch{} });
+window.addEventListener('message', e => {
+  const v = $('hero-video'); if(e.source !== v.contentWindow) return;
+  let d; try{ d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; }catch{ return; }
+  if(!d) return;
+  if(d.event === 'onError'){ stopHeroVideo(); return; }
+  if((d.event === 'onStateChange' && d.info === 1) || (d.event === 'infoDelivery' && d.info && d.info.playerState === 1)) v.classList.add('on');
+});
+
+$('import-file').addEventListener('change', e => {
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = ev => {
+    try{
+      const data = JSON.parse(ev.target.result);
+      if(data.profiles) { profiles = data.profiles; save('flow_profiles', profiles); }
+      if(data.settings) { settings = data.settings; save(K('set'), settings); }
+      if(data.net) { NET = data.net; save('flow3_net', NET); API = NET.api || 'https://graphql.anilist.co'; }
+      alert(t('done')); location.reload();
+    }catch(err){ alert('Invalid file'); }
+  };
+  r.readAsText(f);
+});
+
+document.querySelectorAll('[data-scroll]').forEach(b => {
+  b.addEventListener('click', e => {
+    const track = b.closest('.row').querySelector('.track');
+    const dir = +b.dataset.scroll;
+    track.scrollBy({ left: dir * track.clientWidth * 0.8, behavior: 'smooth' });
+  });
+});
+
+/* Keyboard navigation */
+document.addEventListener('keydown', e => {
+  if(e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const active = document.activeElement;
+  const focusables = Array.from(document.querySelectorAll('.screen.active .focusable')).filter(el => el.offsetParent !== null);
+  if(!focusables.length) return;
+  const idx = focusables.indexOf(active);
+  
+  if(e.key === 'ArrowRight' || e.key === 'ArrowDown'){
+    e.preventDefault();
+    if(idx < focusables.length - 1) focusables[idx+1].focus();
+    else if(idx === -1) focusables[0].focus();
+  } else if(e.key === 'ArrowLeft' || e.key === 'ArrowUp'){
+    e.preventDefault();
+    if(idx > 0) focusables[idx-1].focus();
+    else if(idx === -1) focusables[focusables.length-1].focus();
+  } else if(e.key === 'Enter'){
+    if(active && active.classList.contains('focusable') && active.tagName !== 'INPUT'){
+       e.preventDefault(); active.click();
+    }
+  } else if(e.key === 'Escape'){
+    if($('player').classList.contains('active')){ $('player').classList.remove('active'); $('wm').style.display = ''; if($('p-frame')) $('p-frame').src = ''; }
+    else if(activeScreen() === 'settings-screen') showScreen(backTo);
+  }
+});
 </script>
 </body>
 </html>
