@@ -525,8 +525,7 @@ input[type=range]{flex:1;accent-color:var(--accent)}
     <button class="btn danger sm focusable" data-act="closePlayer" data-i18n="closePlayer"></button>
     <div class="p-hint" id="p-hint"></div>
   </div>
-  <iframe id="p-frame" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
-</div>
+ <video id="p-frame" controls autoplay playsinline style="width:100%; height:100%; background:#000; object-fit:contain;"></video>
 
 <script>
 'use strict';
@@ -540,10 +539,8 @@ const CACHE_TTL = 6 * 3600 * 1000, CAT_V = 3;
 
 /* Player servers (embed URLs). Embeds come and go: edit this list, or use the "custom server" setting.
    Placeholders available for the custom one: {id} AniList id · {mal} MAL id · {ep} episode · {dub} sub|dub · {dubn} 0|1 */
-const SERVERS = [
-  { id:'s1', name:'Server 1 (AniList ID)', url:(it,ep,dub) => `https://vidsrc.icu/embed/anime/${it.id}/${ep}/${dub?1:0}` },
-  { id:'s2', name:'Server 2 (MAL ID)',     mal:true, url:(it,ep,dub) => `https://vidlink.pro/anime/${it.mal}/${ep}/${dub?'dub':'sub'}` },
-  { id:'s3', name:'Server 3 (MAL ID)',     mal:true, url:(it,ep,dub) => `https://megaplay.buzz/stream/mal/${it.mal}/${ep}/${dub?'dub':'sub'}` }
+const const SERVERS = [
+  { id:'local', name:'السيرفر المحلي (بدون إعلانات)', url:(it,ep,dub) => `LOCAL` }
 ];
 
 const ACCENTS = ['#ff4d8d','#ff7a45','#ffc53d','#3ddc97','#19c3ff','#6d7cff','#a066ff','#ff66d9','#e5484d','#ffffff'];
@@ -1311,15 +1308,59 @@ function openPlayer(it, ep){
   loadPlayerFrame();
   $('player').classList.add('active'); $('wm').style.display = 'none';
 }
-function loadPlayerFrame(){
-  const c = playerCtx; if(!c) return;
-  const movie = isMovie(c.it), aired = airedEps(c.it);
+async function loadPlayerFrame(){
+  const c = playerCtx; 
+  if(!c) return;
+  
+  const movie = isMovie(c.it);
   $('p-title').textContent = titleOf(c.it);
   $('p-ep').textContent = movie ? '' : `${t('epShort')} ${c.e}`;
+  
+  // تأكيد على إخفاء أزرار التالي والسابق إذا كان فيلم
   $('p-prev').style.display = $('p-next').style.display = movie ? 'none' : '';
-  $('p-prev').disabled = c.e <= 1; $('p-next').disabled = aired ? c.e >= aired : false;
-  const srv = serversFor(c.it).find(x => x.id === c.srv);
-  $('p-frame').src = srcFor(srv, c.it, c.e, c.dub);
+  
+  const videoEl = $('p-frame');
+  videoEl.src = ''; // مسح الفيديو القديم
+  $('p-hint').textContent = 'جاري التحميل من السيرفر المحلي...';
+
+  try {
+    let searchTitle = c.it.titles.e || c.it.titles.r || c.it.titles.n;
+    
+    // 1. البحث في سيرفر Python المحلي
+    let searchRes = await fetch(`http://127.0.0.1:5000/api/search?q=${encodeURIComponent(searchTitle)}`);
+    let searchData = await searchRes.json();
+
+    if (!searchData || searchData.length === 0) {
+       $('p-hint').textContent = 'لم يتم العثور على هذا الأنمي في السيرفر المحلي.';
+       return;
+    }
+
+    let slug = searchData[0].id; 
+
+    // 2. جلب رابط الفيديو للحلقة
+    let streamRes = await fetch(`http://127.0.0.1:5000/api/stream/${slug}/${c.e}`);
+    let streamData = await streamRes.json();
+
+    if (!streamData || !streamData.DirectStreams) {
+        $('p-hint').textContent = 'السيرفر لم يجد روابط فيديو لهذه الحلقة.';
+        return;
+    }
+
+    // 3. اختيار الجودة (نبدأ بـ 1080p)
+    let url = streamData.DirectStreams['1080p'] || streamData.DirectStreams['720p'] || streamData.DirectStreams['480p'];
+
+    if (url) {
+        videoEl.src = url;
+        videoEl.play();
+        $('p-hint').textContent = '✅ يعمل الآن (مباشر بدون إعلانات)';
+    } else {
+        $('p-hint').textContent = 'لا توجد جودة متاحة لهذه الحلقة.';
+    }
+
+  } catch (err) {
+    console.error(err);
+    $('p-hint').textContent = 'خطأ في الاتصال بالسيرفر. تأكد من تشغيل python server.py';
+  }
 }
 function stepEp(d){
   const c = playerCtx; if(!c) return;
